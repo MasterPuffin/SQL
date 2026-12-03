@@ -1,17 +1,23 @@
 <?php
 
 require_once 'SQLSession.php';
+require_once 'SQLSerialized.php';
 
 class SQL {
 	//TODO make universal
 	private static string $legacyClassNamePrefix = 'App\\Models\\';
 
-	//Returns insert id
+	/**
+	 * Runs an INSERT, UPDATE or DELETE. Every string value is stripped of HTML tags and HTML-encoded; serialized data
+	 * must be passed as {@see SQL::serialized()} to be stored unchanged.
+	 *
+	 * @return int The insert id
+	 */
 	static function iud(string $query, string $paramtypes = "", ...$values): int {
 		//Escape HTML Code
 		$escaped = [];
 		foreach ($values as $value) {
-			if (is_string($value) && !self::is_serialized($value)) {
+			if (is_string($value)) {
 				//Remove unwanted html elements
 				$value = strip_tags($value);
 				//Converts text to html so that values won't get escaped twice
@@ -28,8 +34,17 @@ class SQL {
 		return self::doIUD($query, $paramtypes, $values);
 	}
 
+	/**
+	 * A value for {@see SQL::iud()} or {@see SQL::iud_escaped()} that is stored PHP-serialized and unchanged (bind it
+	 * as `s`), e.g. an array: `SQL::iud("UPDATE t SET list = ? WHERE id = ?", "si", SQL::serialized($list), $id)`.
+	 */
+	static function serialized(mixed $value): SQLSerialized {
+		return new SQLSerialized($value);
+	}
+
 	private static function doIUD($query, $paramtypes, $values): int {
 		global $sql;
+		$values = array_map(fn($value) => $value instanceof SQLSerialized ? $value->value : $value, $values);
 		$stmt = $sql->mysqli->prepare($query);
 		if ($stmt === false) {
 			error_log('Error preparing statement for query: ' . $query . ';' . json_encode($sql->mysqli->error_list));
@@ -212,7 +227,10 @@ class SQL {
 		}
 	}
 
-	//Check if data is serialized
+	/**
+	 * Whether a value read from the database looks PHP-serialized. Only a check of the format: it says nothing about
+	 * where the value came from, so never unserialize user input because of it.
+	 */
 	static function is_serialized($data): bool {
 		// if it isn't a string, it isn't serialized
 		if (!is_string($data))
